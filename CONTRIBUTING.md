@@ -69,7 +69,7 @@ open havm.xcodeproj
 
 ## Architecture
 
-For a detailed architecture overview, see [CLAUDE.md](CLAUDE.md). The short
+For a detailed architecture overview, see [AGENTS.md](AGENTS.md). The short
 version:
 
 | Module | Role |

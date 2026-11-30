@@ -112,7 +112,7 @@ The binary lands at `.build/release/havm`.
 ## Architecture
 
 For a detailed architecture overview and key design decisions, see
-[CLAUDE.md](https://github.com/IngmarStein/havm/blob/main/CLAUDE.md).
+[AGENTS.md](https://github.com/IngmarStein/havm/blob/main/AGENTS.md).
 
 | Module | Role |
 |--------|------|
