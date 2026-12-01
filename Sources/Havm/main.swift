@@ -114,5 +114,5 @@ enum HavmEntry {
 }
 
 enum HavmVersion {
-    static let current = "1.1.4"
+    static let current = "1.1.5"
 }
