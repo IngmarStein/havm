@@ -40,6 +40,7 @@ HavmCore
 ├── ShutdownChain    ShutdownPolicy (method order, shared deadline, per-attempt caps)
 ├── InstanceLock     Exclusive flock(2) on <data dir>/vm/.lock (never unlinked)
 ├── DHCPLeases       NAT-mode guest IP: parse /var/db/dhcpd_leases by MAC
+├── NetworkInterfaceCapabilities  SIOCGIFCAP query and bridge TSO4/TSO6 startup warning
 ├── ConfigWatcher    Directory + file dispatch sources, re-armed after a rename
 ├── TerminalMode     Raw terminal for --console, restored on every exit path
 ├── PIDFile          PID record external tooling reads (not a lock)

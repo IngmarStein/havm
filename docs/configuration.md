@@ -116,6 +116,35 @@ If another Home Assistant on your network already answers to
 `homeassistant.local`, set this explicitly so havm doesn't address the wrong
 device — including for shutdown.
 
+### Slow uploads in bridge mode
+
+On Macs whose bridged Ethernet interface lacks hardware TSO (`TSO4`/`TSO6`) —
+notably the 1 GbE Broadcom controller (`AppleBCM5701Ethernet`) in stock Mac mini
+M1/M4 models — Apple Virtualization's bridge drops or mis-segments the guest's
+64 KB TSO/GSO frames on egress. The symptom is severely degraded TCP upload
+speeds from Home Assistant with high retransmission counts, while traffic
+between the guest and the Mac itself stays fast.
+
+`havm` checks the bridged interface's capabilities (`SIOCGIFCAP`) at startup
+and logs a warning when `TSO4` or `TSO6` is missing. You can verify the host
+interface directly with `ifconfig en0` (`options=` will omit `TSO4,TSO6`).
+
+Because the Virtualization framework exposes no offload control to `havm`, the
+fix lives in the guest. Connect over [debug SSH](ssh-shutdown.html) (port 22222)
+and add a udev rule that caps GSO on the virtio NIC so the guest segments frames
+to MTU size:
+
+```bash
+cat <<'EOF' > /etc/udev/rules.d/90-havm-virtio-no-tso.rules
+ACTION=="add", SUBSYSTEM=="net", DRIVERS=="virtio_net", RUN+="/usr/sbin/ip link set dev %k gso_max_size 1514 gso_max_segs 1"
+EOF
+udevadm trigger --action=add --subsystem-match=net --sysname-match=enp0s1
+```
+
+HA OS bind-mounts `/etc/udev/rules.d` from its persistent overlay partition and
+re-triggers udev at boot, so the rule survives reboots and HA OS updates without
+needing `ethtool` or modifying NetworkManager profiles.
+
 ## Home Assistant
 
 ### `ha.url`
