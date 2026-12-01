@@ -244,6 +244,11 @@ shutdown:
   timeout_seconds: 90     # max wait for Home Assistant to halt (default: 90)
 ```
 
+**Slow uploads in bridge mode?** On Macs whose bridged NIC lacks hardware TSO
+(`TSO4`/`TSO6`, such as 1 GbE Mac mini M1/M4 Ethernet), `havm` logs a startup
+warning — see [Slow uploads in bridge mode](docs/configuration.md#slow-uploads-in-bridge-mode)
+for the persistent guest-side udev workaround.
+
 ## Data Layout
 
 ```

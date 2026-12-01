@@ -154,6 +154,9 @@ public final class VMController: NSObject, @unchecked Sendable {
             net.attachment = VZBridgedNetworkDeviceAttachment(interface: bridgeInterface)
             self.actualNetworkType = .bridge
             logger.info("Network: Bridge (\(bridgeInterface.identifier), MAC \(self.guestMAC ?? "?"))")
+            if let warning = NetworkInterfaceCapabilities.tsoWarning(for: bridgeInterface.identifier) {
+                logger.warning("\(warning)")
+            }
         }
 
         vmConfig.networkDevices = [net]
