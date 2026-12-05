@@ -567,7 +567,7 @@ be taken over by havm. A VM the installer creates cannot, because it uses UTM's
 QEMU backend and a `qcow2` disk — `import-utm` refuses QEMU bundles by design
 (see [Importing from UTM](#importing-from-utm)).
 
-*This comparison is based on havm 1.1.5 and HAI 1.0.0-beta.2 (2026-12-02), the
+*This comparison is based on havm 1.1.6 and HAI 1.0.0-beta.2 (2026-12-02), the
 newest release when it was written. HAI is still in beta, so its UTM flow may
 change.*
 
