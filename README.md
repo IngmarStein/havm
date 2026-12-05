@@ -547,20 +547,26 @@ that column suggests.
 
 ### Home Assistant's official installer
 
-Home Assistant publishes its own [installer][installer] (HAI), which can also put
-HA OS in a VM on a Mac — by driving UTM over Apple Events. It is a setup wizard,
-not a runtime: it creates the VM, starts it, and exits, leaving UTM in charge of
-the guest from then on. havm is the opposite trade. It is the runtime itself, so
-it can report boot status, shut the guest down cleanly, pass USB accessories
-through, and expose metrics, with no UTM or Automation permission involved.
+Home Assistant publishes its own [installer][installer] (HAI), which can also
+put HA OS in a VM on an Apple Silicon Mac — by driving UTM over Apple Events.
+It is a setup wizard, not a runtime: it downloads a Sigstore-verified preloaded
+image (with Home Assistant already on disk, skipping the first-boot download),
+creates the VM in UTM, starts it, waits for Home Assistant to respond, and
+exits, leaving UTM in charge of the guest from then on. HAI itself frames the
+UTM path as a way to try Home Assistant rather than run it continuously. havm
+is the opposite trade. It is the runtime itself, built for always-on use under
+`brew services` or as a login item: it reports boot status, shuts the guest
+down cleanly on SIGTERM or a Mac logout/restart, passes USB accessories
+through, and exposes Prometheus metrics, with no UTM or Automation permission
+involved.
 
 The two meet at `havm import-utm`: an Apple Virtualization VM created in UTM can
 be taken over by havm. A VM the installer creates cannot, because it uses UTM's
-QEMU backend — `import-utm` refuses that by design (see [Importing from
-UTM](#importing-from-utm)).
+QEMU backend and a `qcow2` disk — `import-utm` refuses QEMU bundles by design
+(see [Importing from UTM](#importing-from-utm)).
 
-*This comparison is based on havm 1.1.3 and HAI 0.0.0-alpha.6 (2026-11-04), the
-newest release when it was written. HAI is still pre-1.0, so its UTM flow may
+*This comparison is based on havm 1.1.5 and HAI 1.0.0-beta.2 (2026-12-02), the
+newest release when it was written. HAI is still in beta, so its UTM flow may
 change.*
 
 ## License
