@@ -92,18 +92,24 @@ next start simply takes it.
 
 On first run, `havm` handles everything automatically:
 
-1. **Download** — fetches the latest stable [Home Assistant OS][haos] release
+1. **Download** — finds the latest stable [Home Assistant OS][haos] release
    that ships a generic aarch64 image (`.img.xz`). A release published for other
-   boards only — as 18.5 was, for Raspberry Pi and Yellow — is passed over
-2. **Decompress** — decompresses the XZ archive using the built-in libzma wrapper
+   boards only — as 18.5 was, for Raspberry Pi and Yellow — is passed over. On
+   the `stable` channel, `havm` prefers the matching
+   [preloaded full image][full-images] (with Home Assistant already on disk so
+   first boot skips pulling containers) and falls back to the standard image if
+   none matches yet
+2. **Decompress** — decompresses the XZ archive using the built-in liblzma
+   wrapper and removes the compressed `.img.xz` once decompressed
 3. **Copy & resize** — copies the raw disk image to `~/Library/Application
    Support/havm/vm/haos.img` and resizes it (default 32 GiB, configurable)
 4. **Boot** — boots via UEFI from the GPT disk image
 
-The download is cached in `~/Library/Caches/havm/`, so subsequent installs or
-re-runs skip the fetch.
+The decompressed image is cached in `~/Library/Caches/havm/`, so subsequent
+installs or re-runs skip the fetch.
 
 [haos]: https://github.com/home-assistant/operating-system
+[full-images]: https://github.com/home-assistant/operating-system-full-images
 
 ## Next Steps
 

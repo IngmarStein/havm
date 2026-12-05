@@ -42,7 +42,7 @@ struct GitHubRelease: Decodable {
     }
 }
 
-struct GitHubAsset: Decodable {
+struct GitHubAsset: Decodable, Equatable {
     let name: String
     let browserDownloadURL: String
     let size: Int64
@@ -176,6 +176,49 @@ enum HAOSReleaseSelection {
     }
 }
 
+// MARK: - Preloaded full-image selection
+
+/// Matches a preloaded full image from `home-assistant/operating-system-full-images`
+/// against the HA OS version selected from `home-assistant/operating-system`.
+///
+/// Full images embed Home Assistant Core, Supervisor, and the default plugins
+/// in `hassos-data`, so first boot skips pulling them from ghcr.io. Releases
+/// are tagged by `home-assistant/version` commit (`stable-<sha>`) rather than
+/// by HA OS version, so the asset name is matched against the target OS version
+/// (`haos_generic-aarch64-<os>-full-core-<core>-<channel>-<rev>.img.xz`). Any
+/// mismatch — a new HA OS release without a full image yet, a draft or
+/// prerelease, or an upstream naming change — returns `nil` so setup falls
+/// back to the standard HA OS image.
+enum HAOSFullImageSelection {
+    struct Match: Equatable {
+        let asset: GitHubAsset
+        /// Preloaded Home Assistant Core version parsed from the asset name
+        /// (e.g. `"2026.12.0"`).
+        let coreVersion: String
+    }
+
+    static func match(in release: GitHubRelease, forOSVersion osVersion: String) -> Match? {
+        guard !release.draft, !release.prerelease, !osVersion.isEmpty else {
+            return nil
+        }
+        let prefix = "haos_generic-aarch64-\(osVersion)-full-core-"
+        let suffix = ".img.xz"
+        for asset in release.assets {
+            guard asset.name.hasPrefix(prefix), asset.name.hasSuffix(suffix) else {
+                continue
+            }
+            let middle = asset.name.dropFirst(prefix.count).dropLast(suffix.count)
+            guard let core = middle.split(
+                separator: "-", maxSplits: 1, omittingEmptySubsequences: false
+            ).first, !core.isEmpty else {
+                continue
+            }
+            return Match(asset: asset, coreVersion: String(core))
+        }
+        return nil
+    }
+}
+
 // MARK: - Constants
 
 private let havmErrorDomain = "havm"
@@ -253,10 +296,22 @@ public final class HAOSSetupManager: @unchecked Sendable {
         logger.info("Starting HA OS setup...")
         createDirectories()
 
-        // 1. Find the best release
-        let release = try await fetchRelease()
-        let imageAsset = try findAArch64Image(in: release)
-        logger.info("Found HA OS \(release.tagName): \(imageAsset.name)")
+        // 1. Find the best release (preferring a preloaded full image on stable)
+        let standardRelease = try await fetchRelease()
+        let standardAsset = try findAArch64Image(in: standardRelease)
+
+        let release: GitHubRelease
+        let imageAsset: GitHubAsset
+        if config.effectiveReleaseChannel == .stable,
+           let full = await fetchMatchingFullImage(forOSVersion: standardRelease.tagName) {
+            release = full.release
+            imageAsset = full.match.asset
+            logger.info("Found HA OS \(standardRelease.tagName) (Home Assistant \(full.match.coreVersion) preloaded): \(imageAsset.name)")
+        } else {
+            release = standardRelease
+            imageAsset = standardAsset
+            logger.info("Found HA OS \(release.tagName): \(imageAsset.name)")
+        }
 
         // 2. Download and decompress disk image if needed
         let cachedImagePath = URL(fileURLWithPath: HavmConfig.cacheDirectory)
@@ -285,6 +340,9 @@ public final class HAOSSetupManager: @unchecked Sendable {
             }
             let rawPath = try decompressXZ(cachedXZPath, to: cachedImagePath)
             logger.info("Decompressed to \(rawPath)")
+            // Once the decompressed image is atomically in place, future runs
+            // clone directly from it and never read the compressed archive again.
+            try? fileManager.removeItem(atPath: cachedXZPath)
         }
 
         // 3. Clone disk image to persistent location atomically (CoW on APFS, preserves sparseness)
@@ -348,6 +406,8 @@ public final class HAOSSetupManager: @unchecked Sendable {
     // MARK: - GitHub API
 
     private static let haosRepoAPI = "https://api.github.com/repos/home-assistant/operating-system/releases"
+    private static let fullImagesLatestAPI =
+        "https://api.github.com/repos/home-assistant/operating-system-full-images/releases/latest"
 
     /// How many releases to consider when looking for one with an aarch64
     /// image. Each release carries the assets of every board (~40 KB), so this
@@ -356,6 +416,48 @@ public final class HAOSSetupManager: @unchecked Sendable {
     /// without an aarch64 image is not a case worth designing for beyond a
     /// clear error.
     private static let releaseScanDepth = 10
+
+    /// Try to find a preloaded full image matching `osVersion` from
+    /// `home-assistant/operating-system-full-images`. Any unavailability —
+    /// network/API failure, version lag, or missing asset — logs and returns
+    /// `nil` so setup falls back to the standard HA OS image.
+    private func fetchMatchingFullImage(
+        forOSVersion osVersion: String
+    ) async -> (release: GitHubRelease, match: HAOSFullImageSelection.Match)? {
+        // URL is built from a hardcoded constant — cannot fail.
+        let url = URL(string: Self.fullImagesLatestAPI)!
+        let cacheURL = URL(fileURLWithPath: HavmConfig.cacheDirectory)
+            .appendingPathComponent("full-releases.cache")
+
+        let cached = loadCachedRelease(from: cacheURL)
+        let data: Data
+        do {
+            if let (freshData, newEtag) = try await fetchWithEtag(
+                url: url, etag: cached?.etag, description: "GitHub full-images API"
+            ) {
+                data = freshData
+                if let etag = newEtag {
+                    saveCachedRelease(etag: etag, data: freshData, to: cacheURL)
+                }
+            } else if let cachedData = cached?.data {
+                logger.debug("Full-image release data unchanged — using cached response")
+                data = cachedData
+            } else {
+                logger.info("Preloaded full-image release unavailable — falling back to standard HA OS image")
+                return nil
+            }
+
+            let fullRelease = try JSONDecoder().decode(GitHubRelease.self, from: data)
+            guard let match = HAOSFullImageSelection.match(in: fullRelease, forOSVersion: osVersion) else {
+                logger.info("No preloaded full image for HA OS \(osVersion) yet — falling back to standard HA OS image")
+                return nil
+            }
+            return (fullRelease, match)
+        } catch {
+            logger.info("Preloaded full image lookup failed (\(error)) — falling back to standard HA OS image")
+            return nil
+        }
+    }
 
     private func fetchRelease() async throws -> GitHubRelease {
         // One request either way: the list costs the same against the rate

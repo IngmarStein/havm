@@ -31,6 +31,7 @@ Apple's native [Virtualization framework][vz]. One command from download to boot
 https://github.com/user-attachments/assets/aed92929-dfea-4e6f-b62c-4fed7100d34e
 
 [haos]: https://github.com/home-assistant/operating-system
+[full-images]: https://github.com/home-assistant/operating-system-full-images
 [releases]: https://github.com/IngmarStein/havm/releases
 [vz]: https://developer.apple.com/documentation/virtualization
 
@@ -74,11 +75,14 @@ once Home Assistant answers.
 ```
 
 On first run, `havm` automatically:
-1. Downloads the latest stable HA OS release that ships a generic aarch64 image
+1. Finds the latest stable HA OS release that ships a generic aarch64 image
    (`haos_generic-aarch64-*.img.xz`) — a release published for other boards only
-   is passed over — and verifies its SHA-256 against the digest the release
-   publishes for the file
-2. Decompresses the disk image
+   is passed over — and, on the `stable` channel, prefers the matching
+   [preloaded full image][full-images] (with Home Assistant already on disk,
+   skipping the first-boot container download), falling back to the standard
+   HA OS image if none matches yet. The download's SHA-256 is verified against
+   the digest the release publishes for the file
+2. Decompresses the disk image (removing the `.img.xz` archive once decompressed)
 3. Copies the disk image to persistent storage and resizes it
 4. Boots the VM
 
@@ -253,8 +257,7 @@ for the persistent guest-side udev workaround.
 
 ```
 ~/Library/Caches/havm/
-  haos_generic-aarch64-<version>.img.xz   # Cached download (can be deleted)
-  haos_generic-aarch64-<version>.img      # Decompressed cache
+  haos_generic-aarch64-<version>*.img     # Decompressed cache (can be deleted)
 
 ~/Library/Application Support/havm/
   vm/haos.img                             # Persistent disk image (raw, VirtIO)
@@ -550,9 +553,8 @@ that column suggests.
 Home Assistant publishes its own [installer][installer] (HAI), which can also
 put HA OS in a VM on an Apple Silicon Mac — by driving UTM over Apple Events.
 It is a setup wizard, not a runtime: it downloads a Sigstore-verified preloaded
-image (with Home Assistant already on disk, skipping the first-boot download),
-creates the VM in UTM, starts it, waits for Home Assistant to respond, and
-exits, leaving UTM in charge of the guest from then on. HAI itself frames the
+image, creates the VM in UTM, starts it, waits for Home Assistant to respond,
+and exits, leaving UTM in charge of the guest from then on. HAI itself frames the
 UTM path as a way to try Home Assistant rather than run it continuously. havm
 is the opposite trade. It is the runtime itself, built for always-on use under
 `brew services` or as a login item: it reports boot status, shuts the guest

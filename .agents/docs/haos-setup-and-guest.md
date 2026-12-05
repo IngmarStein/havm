@@ -8,6 +8,16 @@ GitHub's `/releases/latest` answers "newest release", which is not the question:
 - The list costs one request (the same as `/latest`) and a ~400 KB response at `per_page=10`, ETag-cached and fetched once on first setup.
 - No manual version pin: the selection removes the need, and setup only runs when `haos.img` is absent, which would make a pin a first-install-only setting.
 
+## Preloaded Full Images Preferred on Stable
+
+On the `stable` channel, after selecting the target HA OS version from `home-assistant/operating-system`, `HAOSSetupManager` checks `home-assistant/operating-system-full-images/releases/latest` (ETag-cached in `full-releases.cache`) for a matching raw image (`haos_generic-aarch64-<osVersion>-full-core-<coreVersion>-*.img.xz`).
+
+- Preloaded images carry the same GPT/EFI layout with the 6 Home Assistant containers already imported into `hassos-data`, so first boot skips pulling them from `ghcr.io` and finishes well within the 5-minute readiness poll.
+- Matching on `<osVersion>` avoids a `version.home-assistant.io` dependency and keeps board-only HA OS skips intact: if a new `generic-aarch64` HA OS release ships before a full image is built for it, `HAOSFullImageSelection.match` returns `nil` and setup falls back to the standard HA OS release.
+- Any error from the `full-images` lookup (rate limit, network error, upstream naming change, or `release_channel: pre-release`) also falls back cleanly to the standard HA OS image so an upstream change cannot brick setup.
+- Once decompression atomically moves the raw `.img` into `~/Library/Caches/havm/`, the `.img.xz` archive (~1 GB for a full image) is removed: future runs clone directly from the cached `.img` and never read the archive again, while a failed decompression still leaves the archive in place for a retry.
+- Full images decompress to 32 GiB logical (mostly zero blocks across ~2,700 independent XZ blocks). `CXZ/xz_decompress.c` uses `lzma_stream_decoder_mt` (loaded via `dlsym`, with single-threaded fallback) and writes output sparsely via `lseek`/`ftruncate` over 4 KiB chunks so decompression finishes in seconds and allocates only the non-zero blocks on APFS instead of spending minutes writing 32 GiB of zeros.
+
 ## Download Verified Against GitHub's Asset Digest
 
 HA OS publishes no per-file `.sha256` assets, so the old lookup for `haos_generic-aarch64-<version>.img.xz.sha256` never found anything and every install logged "No SHA256 checksum found" and went ahead unverified. What a release does carry is a `digest` on each asset in GitHub's API — the `sha256:…` the release page shows beside it — with the release's `SHA256SUMS` file as a second source.
