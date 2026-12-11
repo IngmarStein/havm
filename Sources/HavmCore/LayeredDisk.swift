@@ -164,9 +164,14 @@ public enum LayeredDisk {
 
     /// The attachment the framework boots: the whole stack, with the guest's
     /// writes landing in the top layer.
+    ///
+    /// Host-cached and fully synced, never the framework's default caching
+    /// mode — see ``DiskImageSupport/writableAttachment(for:)`` for why.
     public static func attachment(for baseURL: URL) throws -> VZDiskImageStorageDeviceAttachment {
         let stack = try open(baseURL: baseURL, chain: try chain(of: baseURL))
-        return try VZDiskImageStorageDeviceAttachment(diskImage: stack)
+        return try VZDiskImageStorageDeviceAttachment(
+            diskImage: stack, cachingMode: .cached, synchronizationMode: .full
+        )
     }
 
     /// Where a layer of `baseURL` goes when its disk is imported as `destination`.

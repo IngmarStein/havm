@@ -55,6 +55,19 @@ import Testing
         }
     }
 
+    /// Same reason as the by-URL attachment: the framework's default caching
+    /// mode can zero pages of guest memory — see
+    /// `DiskImageSupport.writableAttachment(for:)`.
+    @Test @available(macOS 27.0, *)
+    func aLayeredDiskIsAttachedCachedAndFullySynced() throws {
+        try withTempRoot { root in
+            let stack = try makeStack(in: root)
+            let attachment = try LayeredDisk.attachment(for: stack.base)
+            #expect(attachment.cachingMode == .cached)
+            #expect(attachment.synchronizationMode == .full)
+        }
+    }
+
     @Test @available(macOS 27.0, *)
     func aLayeredDiskReportsTheSizeTheGuestSees() throws {
         try withTempRoot { root in
