@@ -89,7 +89,7 @@ public final class VMController: NSObject, @unchecked Sendable {
                 throw VMConfigError.layeredDisk(diskURL.path, String(describing: error))
             }
         case .raw, .asif:
-            mainDisk = try VZDiskImageStorageDeviceAttachment(url: diskURL, readOnly: false)
+            mainDisk = try DiskImageSupport.writableAttachment(for: diskURL)
         }
         let storageDevices: [VZStorageDeviceConfiguration] = [
             VZVirtioBlockDeviceConfiguration(attachment: mainDisk)
