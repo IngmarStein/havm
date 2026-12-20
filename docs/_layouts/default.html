@@ -4,7 +4,26 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% if page.title %}{{ page.title }} — {% endif %}{{ site.title }}</title>
-  <meta name="description" content="{{ site.description }}">
+  {% assign meta_description = page.description | default: site.description -%}
+  {%- capture social_title -%}{% if page.title and page.title != 'Home' %}{{ page.title }} — {{ site.title }}{% else %}{{ site.title }}{% endif %}{%- endcapture -%}
+  {%- assign social_image = '/assets/images/social-preview.png' | absolute_url -%}
+  {%- assign canonical_url = page.url | replace: 'index.html', '' | absolute_url -%}
+  <meta name="description" content="{{ meta_description | escape }}">
+  <link rel="canonical" href="{{ canonical_url }}">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ site.title | escape }}">
+  <meta property="og:title" content="{{ social_title | escape }}">
+  <meta property="og:description" content="{{ meta_description | escape }}">
+  <meta property="og:url" content="{{ canonical_url }}">
+  <meta property="og:image" content="{{ social_image }}">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="havm — Home Assistant OS on Apple Silicon">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ social_title | escape }}">
+  <meta name="twitter:description" content="{{ meta_description | escape }}">
+  <meta name="twitter:image" content="{{ social_image }}">
+  <meta name="twitter:image:alt" content="havm — Home Assistant OS on Apple Silicon">
   <link rel="icon" href="{{ '/assets/images/havm-logo.svg' | relative_url }}" type="image/svg+xml">
   <meta name="theme-color" content="#1a1a1e">
   <link rel="stylesheet" href="{{ '/assets/css/style.css' | relative_url }}">
