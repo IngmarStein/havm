@@ -38,7 +38,7 @@ jobs:
       # so CI builds with the version we test against. select-xcode.sh
       # validates the pin, so a path this image no longer ships falls back to
       # the newest install rather than failing the job.
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 
     steps:
       - uses: actions/checkout@v7

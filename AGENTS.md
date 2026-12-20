@@ -15,7 +15,7 @@ swift test                                  # Unit tests (HavmCoreTests)
 
 - Binary size is reduced via `strip` (removes ~2.4 MB of symbol tables from LINKEDIT) before codesigning. Default `-O` is kept (`-Osize` only saves ~300 KB more).
 - Building needs Xcode 27+ for Swift 6.4 and the macOS 27 SDK. The deployment target is macOS 15 and macOS 27 APIs are weakly linked, so the binary still runs on macOS 15.
-- `scripts/select-xcode.sh` picks the toolchain by bundle version (`$DEVELOPER_DIR` if it qualifies, else newest stable, else newest beta); both CI workflows and `publish.sh` use it. Both workflows pin Xcode 27.2 via `DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer`, with fallback if the image drops that path.
+- `scripts/select-xcode.sh` picks the toolchain by bundle version (`$DEVELOPER_DIR` if it qualifies, else newest stable, else newest beta); both CI workflows and `publish.sh` use it. Both workflows pin Xcode 27.3 via `DEVELOPER_DIR=/Applications/Xcode_27.3.app/Contents/Developer`, with fallback if the image drops that path.
 
 ## Architecture
 

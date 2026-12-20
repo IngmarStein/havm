@@ -23,7 +23,7 @@ jobs:
       # Same pin as ci.yml: releases are built with the toolchain CI tested.
       # select-xcode.sh validates it and falls back to the newest install if
       # the image drops the path.
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
 
     steps:
       - uses: actions/checkout@v7
