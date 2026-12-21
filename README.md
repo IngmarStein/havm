@@ -195,6 +195,7 @@ After import, run `havm run` as usual.
 
 [utm]: https://mac.getutm.app
 [installer]: https://github.com/home-assistant/installer
+[installer-announcement]: https://www.home-assistant.io/blog/2026/12/21/meet-the-home-assistant-installer/
 [matter]: https://www.home-assistant.io/integrations/matter/
 
 ## Configuration
@@ -552,24 +553,24 @@ that column suggests.
 
 Home Assistant publishes its own [installer][installer] (HAI), which can also
 put HA OS in a VM on an Apple Silicon Mac — by driving UTM over Apple Events.
-It is a setup wizard, not a runtime: it downloads a Sigstore-verified preloaded
-image, creates the VM in UTM, starts it, waits for Home Assistant to respond,
-and exits, leaving UTM in charge of the guest from then on. HAI itself frames the
-UTM path as a way to try Home Assistant rather than run it continuously. havm
-is the opposite trade. It is the runtime itself, built for always-on use under
-`brew services` or as a login item: it reports boot status, shuts the guest
-down cleanly on SIGTERM or a Mac logout/restart, passes USB accessories
-through, and exposes Prometheus metrics, with no UTM or Automation permission
-involved.
+It is a setup wizard for fresh installs, not a runtime: it downloads a
+Sigstore-verified preloaded image, creates the VM in UTM, starts it, waits for
+Home Assistant to respond, and exits, leaving UTM in charge of the guest from
+then on. In the [1.0 announcement][installer-announcement], Home Assistant
+frames the Mac UTM path as a "test drive" for trying Home Assistant or quick
+test instances rather than running a smart home continuously (recommending
+dedicated always-on hardware for that instead). havm is the opposite trade. It
+is the runtime itself, built for always-on use under `brew services` or as a
+login item: it reports boot status, shuts the guest down cleanly on SIGTERM or
+a Mac logout/restart, passes USB accessories through, and exposes Prometheus
+metrics, with no UTM or Automation permission involved.
 
 The two meet at `havm import-utm`: an Apple Virtualization VM created in UTM can
 be taken over by havm. A VM the installer creates cannot, because it uses UTM's
 QEMU backend and a `qcow2` disk — `import-utm` refuses QEMU bundles by design
 (see [Importing from UTM](#importing-from-utm)).
 
-*This comparison is based on havm 1.1.6 and HAI 1.0.0-beta.2 (2026-12-02), the
-newest release when it was written. HAI is still in beta, so its UTM flow may
-change.*
+*This comparison is based on havm 1.1.7 and HAI 1.0.0 (2026-12-21).*
 
 ## License
 
