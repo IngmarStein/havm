@@ -82,18 +82,26 @@ import Virtualization
 
         // Verify the host-to-guest and guest-to-host pipe directions are not
         // swapped by running a real sync + shutdown handshake through the
-        // attachment's guest-side handles.
+        // attachment's guest-side handles (off Swift's cooperative pool so
+        // blocking reads cannot starve low-core CI runners).
         agent.markPortOpen(true)
-        let peer = Task.detached { () -> String? in
+        let peer = PeerWork(label: "havm.test.vmcontroller-qga-peer") { () -> String? in
             var buf = Data()
             func readLine() -> String? {
                 var chunk = [UInt8](repeating: 0, count: 512)
+                let deadline = Date().addingTimeInterval(5)
                 while true {
                     if let nl = buf.firstIndex(of: UInt8(ascii: "\n")) {
                         let raw = Data(buf[..<nl])
                         buf.removeSubrange(...nl)
                         return String(data: GuestAgent.stripSentinelPrefix(raw), encoding: .utf8)
                     }
+                    let remainingMs = Int32(max(0, deadline.timeIntervalSinceNow * 1000.0))
+                    guard remainingMs > 0 else { return nil }
+                    var pfd = pollfd(fd: guestRead.fileDescriptor, events: Int16(POLLIN), revents: 0)
+                    let ready = Darwin.poll(&pfd, 1, remainingMs)
+                    if ready < 0 && errno == EINTR { continue }
+                    guard ready > 0 else { return nil }
                     let n = Darwin.read(guestRead.fileDescriptor, &chunk, chunk.count)
                     guard n > 0 else { return nil }
                     buf.append(contentsOf: chunk[0..<n])
@@ -111,7 +119,7 @@ import Virtualization
         }
 
         let result = await agent.shutdown(timeout: 2)
-        let command = await peer.value
+        let command = await peer.value()
 
         #expect(result == .accepted)
         #expect(command?.contains("guest-shutdown") == true)
