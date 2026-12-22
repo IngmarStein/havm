@@ -20,6 +20,9 @@ public final class VMController: NSObject, @unchecked Sendable {
     public private(set) var guestMAC: String?
     /// Network mode actually attached (tracks bridge→NAT fallback).
     public private(set) var actualNetworkType: HavmConfig.NetworkType
+    /// QEMU Guest Agent client attached over the `org.qemu.guest_agent.0`
+    /// virtio-serial port, created when the VM configuration is built.
+    public private(set) var guestAgent: GuestAgent?
 
     /// When true, attach a virtio serial console device for interactive
     /// guest access via stdin/stdout (``--console``).
@@ -49,6 +52,10 @@ public final class VMController: NSObject, @unchecked Sendable {
         // anything is attached, and seeding it here keeps the panel populated
         // when USB is disabled or the host is too old to attach anything.
         Gauge(label: "havm_usb_accessories").record(0)
+    }
+
+    deinit {
+        guestAgent?.close()
     }
 
     // MARK: - Configuration
@@ -183,6 +190,16 @@ public final class VMController: NSObject, @unchecked Sendable {
         // host is under memory pressure.
         vmConfig.memoryBalloonDevices = [VZVirtioTraditionalMemoryBalloonDeviceConfiguration()]
 
+        // QEMU Guest Agent — named virtio-serial port watched by HA OS's
+        // `qemu-guest.service` (enabled for Apple Virtualization in HA OS PR #5196).
+        // Attached on `consoleDevices`, separate from `--console`'s `serialPorts`.
+        guestAgent?.close()
+        var agentLogger = Logger(label: "havm.guest-agent")
+        agentLogger.logLevel = logger.logLevel
+        let (guestAgentDevice, agent) = Self.makeGuestAgentConsoleDevice(logger: agentLogger)
+        vmConfig.consoleDevices = [guestAgentDevice]
+        self.guestAgent = agent
+
         // Serial console — only when --console is active. Connects stdin/stdout
         // to the guest's virtio console (hvc0) for interactive shell access.
         if consoleMode {
@@ -231,6 +248,36 @@ public final class VMController: NSObject, @unchecked Sendable {
         let xhci = VZXHCIControllerConfiguration()
         xhci.usbDevices = usbDevices
         return xhci
+    }
+
+    // MARK: - QEMU Guest Agent console device
+
+    /// Build a Virtio console device carrying the named `org.qemu.guest_agent.0`
+    /// port and the host-side `GuestAgent` wired to its pipes.
+    static func makeGuestAgentConsoleDevice(
+        logger: Logger = Logger(label: "havm.guest-agent")
+    ) -> (VZVirtioConsoleDeviceConfiguration, GuestAgent) {
+        let hostToGuest = Pipe()
+        let guestToHost = Pipe()
+
+        let port = VZVirtioConsolePortConfiguration()
+        port.name = GuestAgent.portName
+        port.isConsole = false
+        port.attachment = VZFileHandleSerialPortAttachment(
+            fileHandleForReading: hostToGuest.fileHandleForReading,
+            fileHandleForWriting: guestToHost.fileHandleForWriting
+        )
+
+        let device = VZVirtioConsoleDeviceConfiguration()
+        device.ports[0] = port
+
+        let agent = GuestAgent(
+            readHandle: guestToHost.fileHandleForReading,
+            writeHandle: hostToGuest.fileHandleForWriting,
+            initiallyConnected: false,
+            logger: logger
+        )
+        return (device, agent)
     }
 
     // MARK: - EFI variable store
@@ -285,6 +332,9 @@ public final class VMController: NSObject, @unchecked Sendable {
                     controller.delegate = self
                 }
             }
+            for case let consoleDevice as VZVirtioConsoleDevice in virtualMachine.consoleDevices {
+                consoleDevice.delegate = self
+            }
             self.vm = virtualMachine
 
             logger.info("Starting VM...")
@@ -296,10 +346,14 @@ public final class VMController: NSObject, @unchecked Sendable {
                     onComplete(nil)
                 case .failure(let error):
                     self.logger.error("VM start failed: \(error.localizedDescription)")
+                    self.guestAgent?.close()
+                    self.guestAgent = nil
                     onComplete(error)
                 }
             }
         } catch {
+            guestAgent?.close()
+            guestAgent = nil
             onComplete(error)
         }
     }
@@ -463,6 +517,9 @@ public final class VMController: NSObject, @unchecked Sendable {
         Gauge(label: "havm_vm_state", dimensions: [("state", oldLabel)]).record(0)
         Gauge(label: "havm_vm_state", dimensions: [("state", newLabel)]).record(1)
         state = newState
+        if newState == .stopped {
+            guestAgent?.close()
+        }
         onStateChange?(newState)
     }
 
@@ -502,6 +559,28 @@ extension VMController: VZVirtualMachineDelegate {
         stoppedWithError = false
         logger.info("Guest OS stopped")
         MainActor.assumeIsolated { transition(to: .stopped) }
+    }
+}
+
+// MARK: - VZVirtioConsoleDeviceDelegate
+
+extension VMController: VZVirtioConsoleDeviceDelegate {
+    public func consoleDevice(
+        _ consoleDevice: VZVirtioConsoleDevice,
+        didOpen port: VZVirtioConsolePort
+    ) {
+        guard port.name == GuestAgent.portName else { return }
+        guestAgent?.markPortOpen(true)
+        logger.info("Guest agent connected (\(GuestAgent.portName))")
+    }
+
+    public func consoleDevice(
+        _ consoleDevice: VZVirtioConsoleDevice,
+        didClose port: VZVirtioConsolePort
+    ) {
+        guard port.name == GuestAgent.portName else { return }
+        guestAgent?.markPortOpen(false)
+        logger.debug("Guest agent disconnected (\(GuestAgent.portName))")
     }
 }
 

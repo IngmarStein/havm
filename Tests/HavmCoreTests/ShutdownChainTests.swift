@@ -19,6 +19,25 @@ import Testing
         #expect(ShutdownPolicy.methods(hasAPIToken: false) == [.debugSSH, .sshAddon])
     }
 
+    @Test func guestAgentOrderAndIPIndependence() {
+        #expect(
+            ShutdownPolicy.methods(hasAPIToken: true, hasGuestAgent: true, hasGuestIP: true)
+                == [.restAPI, .guestAgent, .debugSSH, .sshAddon]
+        )
+        #expect(
+            ShutdownPolicy.methods(hasAPIToken: false, hasGuestAgent: true, hasGuestIP: true)
+                == [.guestAgent, .debugSSH, .sshAddon]
+        )
+        #expect(
+            ShutdownPolicy.methods(hasAPIToken: false, hasGuestAgent: true, hasGuestIP: false)
+                == [.guestAgent]
+        )
+        #expect(
+            ShutdownPolicy.methods(hasAPIToken: false, hasGuestAgent: false, hasGuestIP: false)
+                == []
+        )
+    }
+
     @Test func aSpentBudgetHasNoSecondsLeft() {
         let now = Date()
         #expect(ShutdownPolicy.remainingSeconds(until: now.addingTimeInterval(30), now: now) == 30)
@@ -30,6 +49,8 @@ import Testing
     @Test func requestAttemptsAreCappedInsideTheBudget() {
         #expect(ShutdownPolicy.restTimeout(within: 90) == 10)
         #expect(ShutdownPolicy.restTimeout(within: 4) == 4)
+        #expect(ShutdownPolicy.guestAgentTimeout(within: 90) == 5)
+        #expect(ShutdownPolicy.guestAgentTimeout(within: 3) == 3)
         #expect(ShutdownPolicy.sshConnectTimeout(within: 90) == 5)
         #expect(ShutdownPolicy.sshConnectTimeout(within: 2) == 2)
     }
@@ -86,11 +107,12 @@ import Testing
         let recorder = Recorder()
         let chain = makeChain(
             clock: clock, recorder: recorder,
-            outcomes: [.failed, .failed, .accepted], halts: true
+            outcomes: [.failed, .failed, .failed, .accepted], halts: true,
+            hasGuestAgent: true
         )
 
         #expect(await chain.run() == .halted)
-        #expect(recorder.attempted == [.restAPI, .debugSSH, .sshAddon])
+        #expect(recorder.attempted == [.restAPI, .guestAgent, .debugSSH, .sshAddon])
     }
 
     @Test func everyMethodFailingLeavesNothingAccepted() async {
@@ -98,11 +120,12 @@ import Testing
         let recorder = Recorder()
         let chain = makeChain(
             clock: clock, recorder: recorder,
-            outcomes: [.failed, .failed, .failed], halts: false
+            outcomes: [.failed, .failed, .failed, .failed], halts: false,
+            hasGuestAgent: true
         )
 
         #expect(await chain.run() == .nothingAccepted)
-        #expect(recorder.attempted == [.restAPI, .debugSSH, .sshAddon])
+        #expect(recorder.attempted == [.restAPI, .guestAgent, .debugSSH, .sshAddon])
     }
 
     /// The deadline is shared, not restarted per method: time a failed attempt
@@ -141,12 +164,13 @@ import Testing
         recorder: Recorder,
         outcomes: [ShutdownChain.Attempt],
         halts: Bool,
+        hasGuestAgent: Bool = false,
         onAttempt: (@Sendable (ShutdownPolicy.Method, Int) -> Void)? = nil
     ) -> ShutdownChain {
         let queue = Mutex(outcomes)
         return ShutdownChain(
             deadline: clock.now.addingTimeInterval(90),
-            methods: ShutdownPolicy.methods(hasAPIToken: true),
+            methods: ShutdownPolicy.methods(hasAPIToken: true, hasGuestAgent: hasGuestAgent),
             now: { clock.now },
             attempt: { method, budget in
                 recorder.record(method)

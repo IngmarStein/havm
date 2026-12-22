@@ -47,11 +47,14 @@ the Dock icon's context menu — `havm` tries these shutdown methods in order:
    address is probed: `http://<ip>` on HAOS 2026.8+, `http://<ip>:8123` before it
    (requires a [long-lived access token][token] via `HAVM_HA_API_TOKEN`,
    `ha.api_token_file`, or `ha.api_token`)
-2. **Debug SSH (port 22222)** — `ssh root@<ip> -p 22222 shutdown -h now`
+2. **QEMU Guest Agent** — `guest-shutdown` over the `org.qemu.guest_agent.0`
+   virtio-serial port (zero-config and network-independent; active automatically
+   on HAOS releases with Apple Virtualization support for `qemu-guest.service`)
+3. **Debug SSH (port 22222)** — `ssh root@<ip> -p 22222 shutdown -h now`
    (requires `ssh.authorized_keys` for CONFIG disk import)
-3. **SSH add-on (port 22)** — `ssh root@<ip> -p 22 ha host shutdown`
+4. **SSH add-on (port 22)** — `ssh root@<ip> -p 22 ha host shutdown`
    (requires the SSH add-on installed in HA)
-4. **Force-stop** — if all above fail, the VM is stopped immediately
+5. **Force-stop** — if all above fail, the VM is stopped immediately
 
 A method that fails falls through to the next one. If the REST API request is
 sent but no response comes back, `havm` treats the guest as already halting and
@@ -83,8 +86,10 @@ signal and carries on with the shutdown instead of treating it as a second
 Ctrl+C, so the log shows what actually happened on your machine.
 
 <div class="note">
-ACPI <code>requestStop()</code> is not used — HA OS on aarch64 uses PSCI
-and ignores ACPI power button events.
+ACPI <code>requestStop()</code> is not used — HA OS <code>generic-aarch64</code>
+sets <code>HandlePowerKey=ignore</code> (long-press only) in
+<code>logind.conf</code>, so it silently ignores the short ACPI power-button
+event sent by Virtualization.framework.
 </div>
 
 ### Configuration

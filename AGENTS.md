@@ -37,6 +37,8 @@ HavmCore
 │                    in-process SIGHUP restart, USB discovery
 ├── HAClient         Home Assistant HTTP(S) client: observer ping, manifest probe,
 │                    REST shutdown/restart, custom CA / TLS delegate, redirect guard
+├── GuestAgent       QEMU Guest Agent JSON-RPC client over org.qemu.guest_agent.0
+│                    virtio-serial port (zero-config graceful shutdown on HA OS with PR #5196)
 ├── ShutdownChain    ShutdownPolicy (method order, shared deadline, per-attempt caps)
 ├── InstanceLock     Exclusive flock(2) on <data dir>/vm/.lock (never unlinked)
 ├── DHCPLeases       NAT-mode guest IP: parse /var/db/dhcpd_leases by MAC
@@ -76,7 +78,7 @@ CXZ (C target)
 - **Bridge networking by default** — falls back to NAT at runtime if `com.apple.vm.networking` is missing; `network.type: nat` overrides manually.
 - **Persistent VM identity** — `VZGenericMachineIdentifier` (`MachineIdentifier`) keeps MAC addresses stable; `VZEFIVariableStore` (`NVRAM`) preserves GRUB state across reboots.
 - **Raw disks stay raw, ASIF tolerated, foreign containers refused** — never `ftruncate` an ASIF, qcow2, or VMDK file; never degrade a layered ASIF stack to a plain URL attachment.
-- **No ACPI shutdown** — HA OS on aarch64 uses PSCI and silently ignores `VZVirtualMachine.requestStop()`. Shutdown uses REST API → debug SSH (22222) → SSH add-on (22) → `vm.stop()` under a single shared deadline.
+- **No ACPI shutdown** — HA OS `generic-aarch64` sets `HandlePowerKey=ignore` in `logind.conf` (requiring a long press), so it silently ignores the short `PNP0C0C` power-button pulse from `VZVirtualMachine.requestStop()`. Shutdown uses REST API → QEMU guest agent (`org.qemu.guest_agent.0`) → debug SSH (22222) → SSH add-on (22) → `vm.stop()` under a single shared deadline.
 - **2 MB CONFIG disk** — `Data(count: 67108864)` crashes on macOS 27; VFAT LFN `0x40` must be on the highest sequence number.
 - **No Secure Boot** — HA OS ships an unsigned GRUB2; revisit only if HA OS ships a Microsoft-signed boot chain.
 

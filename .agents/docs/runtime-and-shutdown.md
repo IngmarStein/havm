@@ -35,15 +35,16 @@ The tile is also the only UI havm has, so it carries the only status: a `•` ba
 On Ctrl+C/SIGTERM, or on a quit request (logout, restart, or Quit from the Dock tile's context menu):
 
 1. `POST /api/services/hassio/host_shutdown` — REST API service call, requires a token from `HAVM_HA_API_TOKEN`, `ha.api_token_file`, or `ha.api_token`; the address is the one the readiness probe found, else `HAEndpoint.probePorts`; supports custom CA via `ha.ca_cert` or `ha.insecure_skip_verify`, and refuses cross-host and `https` → non-`https` redirects so custom TLS trust and bearer credentials never apply to an unconfigured host or downgrade to cleartext.
-2. `ssh root@<ip> -p 22222 shutdown -h now` — debug SSH, requires `ssh.authorized_keys`; passes `ForwardAgent=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`, `RequestTTY=no`, and `--`. Runs `shutdown -h now` directly as root on the host.
-3. `ssh root@<ip> -p 22 ha host shutdown` — SSH add-on (only works if the SSH add-on is installed and running on port 22).
-4. `vm.stop()` — force-stop fallback.
+2. QEMU Guest Agent (`guest-shutdown`) — zero-config, network-independent shutdown over the `org.qemu.guest_agent.0` virtio-serial port (`VZVirtioConsoleDeviceConfiguration`), using `guest-sync-delimited` (`0xFF` sentinel framing) before `guest-shutdown`. Enabled automatically on HA OS releases carrying PR #5196 (`ConditionVirtualization=|apple` on `qemu-guest.service`); skipped with zero delay on older HA OS releases where the guest never opens the port (`VZVirtioConsoleDeviceDelegate.didOpen`). Works even when the guest IP is unknown.
+3. `ssh root@<ip> -p 22222 shutdown -h now` — debug SSH, requires `ssh.authorized_keys`; passes `ForwardAgent=no`, `ClearAllForwardings=yes`, `PermitLocalCommand=no`, `RequestTTY=no`, and `--`. Runs `shutdown -h now` directly as root on the host.
+4. `ssh root@<ip> -p 22 ha host shutdown` — SSH add-on (only works if the SSH add-on is installed and running on port 22).
+5. `vm.stop()` — force-stop fallback.
 
-ACPI `requestStop()` is not used — HA OS on aarch64 uses PSCI and silently ignores ACPI power button events.
+ACPI `requestStop()` is not used — `Virtualization.framework` delivers it as a `PNP0C0C` control-method power-button notify (an instantaneous short press in Linux's `drivers/acpi/button.c`), which HA OS `generic-aarch64` silently ignores because its `/etc/systemd/logind.conf` sets `HandlePowerKey=ignore` and `HandlePowerKeyLongPress=poweroff`.
 
 ### Shared Budget and Sequencing
 
-All four steps share a **single deadline** (`shutdown.timeout_seconds`, default 90) rather than each getting a fresh timeout: the request attempts are capped inside it (10 s REST, 5 s SSH connect) and the wait for `.stopped` consumes the rest. Restarting the budget per method used to force-stop a guest that was still halting cleanly after an accepted shutdown request (issue #11), and grew the total to `min(budget, 10) + 3 x budget`.
+All five steps share a **single deadline** (`shutdown.timeout_seconds`, default 90) rather than each getting a fresh timeout: the request attempts are capped inside it (10 s REST, 5 s guest agent, 5 s SSH connect) and the wait for `.stopped` consumes the rest. Restarting the budget per method used to force-stop a guest that was still halting cleanly after an accepted shutdown request (issue #11), and grew the total to `min(budget, 10) + 3 x budget`.
 
 The sequencing lives in `ShutdownChain`, with the network calls injected: a method that accepts the request ends the chain whether or not the guest halts — the wait has spent the budget, so the remaining methods would never be reached anyway. That rule and the deadline are unit-tested against a scripted guest.
 
