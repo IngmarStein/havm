@@ -64,6 +64,23 @@ shows as "unknown app".
 This label is decided by macOS — the AccessoryAccess framework offers no
 way for an app to set it — so havm can't influence which name is shown.
 
+### Fast User Switching and console sessions
+
+Apple's AccessoryAccess framework ties USB accessory access to the active
+graphical console user. When you switch to another macOS account with Fast
+User Switching — or log out of the console session, even if remote sessions
+remain open — macOS automatically disconnects all passed-through USB
+accessories and reconnects them only when the owning account regains the
+console.
+
+On a multiuser Mac running Home Assistant continuously with USB dongles:
+
+- Keep the account running `havm` as the active console session (it can stay
+  at the lock screen) and perform administrative work over SSH rather than
+  Fast User Switching — SSH logins do not change the console user.
+- Alternatively, use network-attached (Ethernet/PoE) Zigbee or Thread
+  coordinators, which do not depend on USB passthrough or console sessions.
+
 ## Troubleshooting
 
 **Menu bar item doesn't appear:**

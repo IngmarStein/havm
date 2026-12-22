@@ -304,6 +304,13 @@ outside its bundle has no app identity, and shows as "unknown app". Earlier
 versions of the Homebrew formula started the service through `bin/havm` that
 way — `brew update && brew services restart havm` picks up the fix.
 
+Apple's AccessoryAccess framework ties USB passthrough to the active graphical
+console session: switching accounts via Fast User Switching or logging out of
+the console automatically disconnects passed-through USB accessories until the
+owning user regains the console. Locking the screen keeps that user on the
+console and preserves access; on a multiuser Mac, administer the machine over
+SSH instead of Fast User Switching, or use network-attached coordinators.
+
 ## Logging
 
 `havm` logs to stdout by default. The format and level are configurable both
