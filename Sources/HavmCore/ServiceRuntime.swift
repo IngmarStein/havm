@@ -31,11 +31,12 @@ public enum GuestStatus: Sendable, Equatable {
 /// graceful shutdown, guest IP discovery, and web UI readiness detection.
 ///
 /// On SIGTERM or SIGINT:
-///   1. REST API → SSH port 22222 → SSH port 22 → force-stop
+///   1. REST API → QEMU guest agent → SSH port 22222 → SSH port 22 → force-stop
 ///   2. Second signal during shutdown: force exit immediately
 ///
-/// ACPI power button (vm.requestStop()) is not used — HA OS on aarch64 uses
-/// PSCI for power management and ignores ACPI events entirely.
+/// ACPI power button (vm.requestStop()) is not used — HA OS generic-aarch64
+/// configures logind with HandlePowerKey=ignore (long-press only), so it
+/// silently ignores the short PNP0C0C button pulse from requestStop().
 ///
 /// ## Guest connectivity
 ///
@@ -637,11 +638,24 @@ public final class ServiceRuntime: NSObject, @unchecked Sendable {
         let cfg = config
         let candidates = haBaseURLCandidates(host: ip)
         let client = haClient
-        Task { await performGracefulShutdown(guestIP: ip, candidates: candidates, config: cfg, client: client) }
+        let agent = vmController.guestAgent
+        Task {
+            await performGracefulShutdown(
+                guestIP: ip,
+                candidates: candidates,
+                config: cfg,
+                client: client,
+                guestAgent: agent
+            )
+        }
     }
 
     private func performGracefulShutdown(
-        guestIP: String?, candidates: [String], config: HavmConfig, client: HAClient
+        guestIP: String?,
+        candidates: [String],
+        config: HavmConfig,
+        client: HAClient,
+        guestAgent: GuestAgent?
     ) async {
         // The defer fires on every exit path — graceful stop (early return),
         // force-stop fallthrough, or error. For SIGHUP (restartRequested set),
@@ -662,16 +676,22 @@ public final class ServiceRuntime: NSObject, @unchecked Sendable {
         let deadline = Date().addingTimeInterval(TimeInterval(config.effectiveShutdownTimeout))
         logger.info("Waiting up to \(config.effectiveShutdownTimeout)s for the guest to halt.")
 
-        guard let ip = guestIP else {
-            logger.warning("Guest IP unknown (network not ready) — force-stopping...")
+        let token = config.effectiveHAAPIToken
+        let methods = ShutdownPolicy.methods(
+            hasAPIToken: token != nil && !candidates.isEmpty,
+            hasGuestAgent: guestAgent?.isConnected == true,
+            hasGuestIP: guestIP != nil
+        )
+
+        guard !methods.isEmpty else {
+            logger.warning("Guest IP unknown and guest agent not connected — force-stopping...")
             await forceStop()
             return
         }
 
-        let token = config.effectiveHAAPIToken
         let chain = ShutdownChain(
             deadline: deadline,
-            methods: ShutdownPolicy.methods(hasAPIToken: token != nil),
+            methods: methods,
             attempt: { [self] method, budget in
                 logger.info("\(method.logDescription)")
                 switch method {
@@ -688,11 +708,22 @@ public final class ServiceRuntime: NSObject, @unchecked Sendable {
                     case .failed:
                         return .failed
                     }
+                case .guestAgent:
+                    guard let guestAgent else { return .failed }
+                    let timeout = ShutdownPolicy.guestAgentTimeout(within: budget)
+                    switch await guestAgent.shutdown(timeout: TimeInterval(timeout)) {
+                    case .accepted:
+                        return .accepted
+                    case .failed:
+                        return .failed
+                    }
                 case .debugSSH:
+                    guard let ip = guestIP else { return .failed }
                     let ok = await sshShutdown(
                         host: ip, port: 22222, command: "shutdown -h now", timeout: budget)
                     return ok ? .accepted : .failed
                 case .sshAddon:
+                    guard let ip = guestIP else { return .failed }
                     let ok = await sshShutdown(
                         host: ip, port: 22, command: "ha host shutdown", timeout: budget)
                     return ok ? .accepted : .failed

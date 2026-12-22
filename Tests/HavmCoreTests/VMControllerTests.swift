@@ -62,4 +62,58 @@ import Virtualization
         )
         #expect(controller == nil)
     }
+
+    @Test("Guest agent console device attaches org.qemu.guest_agent.0 with correctly wired pipes")
+    func guestAgentConsoleDeviceConfiguration() async throws {
+        let (device, agent) = VMController.makeGuestAgentConsoleDevice()
+        defer { agent.close() }
+
+        #expect(!agent.isConnected)
+        let port = try #require(device.ports[0])
+        #expect(port.name == GuestAgent.portName)
+        #expect(!port.isConsole)
+        let attachment = try #require(port.attachment as? VZFileHandleSerialPortAttachment)
+        let guestRead = try #require(attachment.fileHandleForReading)
+        let guestWrite = try #require(attachment.fileHandleForWriting)
+        defer {
+            try? guestRead.close()
+            try? guestWrite.close()
+        }
+
+        // Verify the host-to-guest and guest-to-host pipe directions are not
+        // swapped by running a real sync + shutdown handshake through the
+        // attachment's guest-side handles.
+        agent.markPortOpen(true)
+        let peer = Task.detached { () -> String? in
+            var buf = Data()
+            func readLine() -> String? {
+                var chunk = [UInt8](repeating: 0, count: 512)
+                while true {
+                    if let nl = buf.firstIndex(of: UInt8(ascii: "\n")) {
+                        let raw = Data(buf[..<nl])
+                        buf.removeSubrange(...nl)
+                        return String(data: GuestAgent.stripSentinelPrefix(raw), encoding: .utf8)
+                    }
+                    let n = Darwin.read(guestRead.fileDescriptor, &chunk, chunk.count)
+                    guard n > 0 else { return nil }
+                    buf.append(contentsOf: chunk[0..<n])
+                }
+            }
+            guard let syncLine = readLine(),
+                  let data = syncLine.data(using: .utf8),
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let args = json["arguments"] as? [String: Any],
+                  let syncID = args["id"] as? Int else {
+                return nil
+            }
+            try? guestWrite.write(contentsOf: Data([0xFF]) + Data("{\"return\":\(syncID)}\n".utf8))
+            return readLine()
+        }
+
+        let result = await agent.shutdown(timeout: 2)
+        let command = await peer.value
+
+        #expect(result == .accepted)
+        #expect(command?.contains("guest-shutdown") == true)
+    }
 }

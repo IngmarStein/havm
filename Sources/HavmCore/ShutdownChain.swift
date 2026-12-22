@@ -13,6 +13,8 @@ enum ShutdownPolicy {
     enum Method: String, CaseIterable, Sendable {
         /// `hassio.host_shutdown` over the Home Assistant REST API.
         case restAPI
+        /// `guest-shutdown` over the QEMU Guest Agent virtio-serial port.
+        case guestAgent
         /// The debug SSH on port 22222, root on the host.
         case debugSSH
         /// The Terminal & SSH app on port 22.
@@ -21,21 +23,34 @@ enum ShutdownPolicy {
         /// What the log says while this method is being tried.
         var logDescription: String {
             switch self {
-            case .restAPI:   "Attempting shutdown via REST API..."
-            case .debugSSH:  "Attempting SSH shutdown via port 22222..."
-            case .sshAddon:  "Attempting SSH shutdown via port 22..."
+            case .restAPI:    "Attempting shutdown via REST API..."
+            case .guestAgent: "Attempting shutdown via QEMU guest agent..."
+            case .debugSSH:   "Attempting SSH shutdown via port 22222..."
+            case .sshAddon:   "Attempting SSH shutdown via port 22..."
             }
         }
     }
 
-    /// The methods to try, given what is configured.
+    /// The methods to try, given what is configured and reachable.
     ///
-    /// Only the REST API depends on configuration: it needs `ha.api_token`.
-    /// Whether the guest accepts either SSH method is the guest's answer —
-    /// havm cannot see whether the app on port 22 is installed, and the key on
-    /// port 22222 only proves the CONFIG disk was attached once.
-    static func methods(hasAPIToken: Bool) -> [Method] {
-        hasAPIToken ? Method.allCases : [.debugSSH, .sshAddon]
+    /// - REST API needs `ha.api_token` (and a target URL/host).
+    /// - QEMU guest agent runs over virtio-serial, so it needs no IP, token,
+    ///   or SSH key — only that `qemu-ga` has opened the port.
+    /// - SSH methods need a guest IP; whether the guest accepts either one is
+    ///   the guest's answer.
+    static func methods(
+        hasAPIToken: Bool,
+        hasGuestAgent: Bool = false,
+        hasGuestIP: Bool = true
+    ) -> [Method] {
+        var result: [Method] = []
+        if hasAPIToken { result.append(.restAPI) }
+        if hasGuestAgent { result.append(.guestAgent) }
+        if hasGuestIP {
+            result.append(.debugSSH)
+            result.append(.sshAddon)
+        }
+        return result
     }
 
     /// Seconds left before `deadline`, or `nil` once the budget is spent.
@@ -51,6 +66,12 @@ enum ShutdownPolicy {
     /// what issue #11 was about, so the attempt is capped rather than allowed
     /// to consume the phase.
     static func restTimeout(within budget: Int) -> Int { min(budget, 10) }
+
+    /// How long the guest agent sync and shutdown request may take, inside the
+    /// budget it was given. A live `qemu-ga` answers in milliseconds over the
+    /// local virtio-serial pipe, so a short cap keeps a stalled agent from
+    /// consuming time meant for SSH fallback.
+    static func guestAgentTimeout(within budget: Int) -> Int { min(budget, 5) }
 
     /// How long SSH may spend connecting, inside the budget it was given. The
     /// connection phase is capped so an unreachable host cannot eat the rest.
