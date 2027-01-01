@@ -6,7 +6,7 @@
 
 ### Dock Icon and Menu
 
-The Dock icon is the unavoidable cost — no public API hides one while keeping the app regular, and `.accessory`, `.prohibited` and `LSBackgroundOnly` are exactly the kinds that get swept. It is drawn by `scripts/make-app-icon.swift` into `assets/AppIcon.icon` — an Icon Composer document, not a legacy `.icns`: a cyan house (Home Assistant's silhouette and colour family, not its logo) holding a white isometric box, the machine it runs. `scripts/build.sh` renders it with `actool` but keeps only the `.icns` (44 KB): the `Assets.car` actool also produces is 1.7 MB against a 2.1 MB binary, and what it buys — system-composed dark and tinted appearances — this document does not define.
+The Dock icon is the unavoidable cost — no public API hides one while keeping the app regular, and `.accessory`, `.prohibited` and `LSBackgroundOnly` are exactly the kinds that get swept. It is drawn by `scripts/make-app-icon.swift` into `assets/AppIcon.icon` — an Icon Composer document, not a legacy `.icns`: a cyan house (Home Assistant's silhouette and colour family, not its logo) holding a white isometric box, the machine it runs, with a near-white light fill and a `system-dark` dark fill via `fill-specializations`. `scripts/build.sh` compiles it with `actool` into `Assets.car` (used via `CFBundleIconName` on macOS 26+ for light, dark, and tinted appearances) alongside `AppIcon.icns` (`CFBundleIconFile` fallback for macOS 15).
 
 The Icon Composer document format is undocumented in two ways that matter:
 - Layer images live in `Assets/` with `image-name` carrying the extension.

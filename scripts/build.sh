@@ -86,20 +86,14 @@ cp "$BINARY" "$APP_DIR/Contents/MacOS/havm"
 # The Dock icon: `havm run` is a regular application so the system waits for it
 # during a logout (see Sources/Havm/ApplicationLoop.swift). The Icon Composer
 # document is the source — regenerate it with scripts/make-app-icon.swift — and
-# actool renders it. Only the .icns is kept: the Assets.car actool also produces
-# is 1.7 MB against a 2.1 MB binary, and what it buys is the system-composed
-# dark and tinted appearances, which this document does not define. Drop the
-# staging directory and add Assets.car back if it ever does.
-ICON_STAGE="$APP_DIR/icon-stage"
-mkdir -p "$ICON_STAGE"
+# actool compiles it into Assets.car (for light, dark, and tinted appearances on
+# macOS 26+) plus AppIcon.icns as a fallback for macOS 15.
 xcrun actool assets/AppIcon.icon \
-    --compile "$ICON_STAGE" \
+    --compile "$APP_DIR/Contents/Resources" \
     --platform macosx --minimum-deployment-target 15.0 --target-device mac \
     --app-icon AppIcon \
     --output-partial-info-plist "$APP_DIR/actool.plist" \
     --output-format human-readable-text
-cp "$ICON_STAGE/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
-rm -rf "$ICON_STAGE"
 
 # Version for the bundle metadata. Sources/Havm/main.swift is the single source
 # of truth — the release workflow rewrites it from the tag before building, and
@@ -121,6 +115,8 @@ cat > "$APP_DIR/Contents/Info.plist" << 'PLIST'
     <string>APPL</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
+    <key>CFBundleIconName</key>
+    <string>AppIcon</string>
     <key>CFBundleShortVersionString</key>
     <string>__VERSION__</string>
     <key>CFBundleVersion</key>
@@ -138,12 +134,12 @@ if [ -n "$DEVELOPMENT_TEAM" ] && [ "$SIGN_IDENTITY" != "-" ]; then
     PROFILE_DIR="$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
     FOUND_PROFILE=""
 
-    if echo "$SIGN_IDENTITY" | grep -q "Developer ID"; then
+    if [[ "$SIGN_IDENTITY" == *"Developer ID"* ]]; then
         for f in "$PROFILE_DIR"/*.provisionprofile; do
             [ -f "$f" ] || continue
             PROFILE_XML=$(security cms -D -i "$f" 2>/dev/null || true)
-            if echo "$PROFILE_XML" | grep -q "ch.ingmar.havm" && \
-               echo "$PROFILE_XML" | grep -q "ProvisionsAllDevices"; then
+            if grep -q "ch.ingmar.havm" <<< "$PROFILE_XML" && \
+               grep -q "ProvisionsAllDevices" <<< "$PROFILE_XML"; then
                 FOUND_PROFILE="$f"
                 break
             fi
@@ -153,7 +149,8 @@ if [ -n "$DEVELOPMENT_TEAM" ] && [ "$SIGN_IDENTITY" != "-" ]; then
     if [ -z "$FOUND_PROFILE" ]; then
         for f in "$PROFILE_DIR"/*.provisionprofile; do
             [ -f "$f" ] || continue
-            if security cms -D -i "$f" 2>/dev/null | grep -q "ch.ingmar.havm"; then
+            PROFILE_XML=$(security cms -D -i "$f" 2>/dev/null || true)
+            if grep -q "ch.ingmar.havm" <<< "$PROFILE_XML"; then
                 FOUND_PROFILE="$f"
                 break
             fi

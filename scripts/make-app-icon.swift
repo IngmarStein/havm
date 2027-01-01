@@ -21,7 +21,8 @@
 //    - Groups and layers are listed front to back, so the box comes first and
 //      the house it sits in comes second.
 //    - The document supplies no background tile or drop shadow; the system
-//      draws the tile from `fill` and casts the shadows from each group.
+//      draws the tile from `fill-specializations` (light default, `system-dark`
+//      for dark appearance) and casts the shadows from each group.
 //
 
 import AppKit
@@ -133,9 +134,17 @@ write(houseLayer, assets + "/House.png")
 
 let document = """
 {
-  "fill" : {
-    "automatic-gradient" : "extended-srgb:0.96078,0.98039,1.00000,1.00000"
-  },
+  "fill-specializations" : [
+    {
+      "value" : {
+        "automatic-gradient" : "extended-srgb:0.96078,0.98039,1.00000,1.00000"
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : "system-dark"
+    }
+  ],
   "groups" : [
     {
       "layers" : [
